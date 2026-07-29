@@ -69,8 +69,34 @@ const messages = defineMessages(
     plexwatchlistsyncseries: 'Auto-Request Series',
     plexwatchlistsyncseriestip:
       'Automatically request series on your <PlexWatchlistSupportLink>Plex Watchlist</PlexWatchlistSupportLink>',
+    maxmovierating: 'Max Movie Rating',
+    maxmovieratingTip:
+      'Hide and block movies rated above this (unrated titles are blocked when a cap is set)',
+    maxtvrating: 'Max Series Rating',
+    maxtvratingTip:
+      'Hide and block series rated above this (unrated titles are blocked when a cap is set)',
+    ratingdefault: 'Default ({rating})',
+    ratingdefaultadmin: 'Default (Unrestricted)',
+    ratingunrestricted: 'Unrestricted',
   }
 );
+
+const RATING_DEFAULT = 'default';
+const RATING_UNRESTRICTED = 'unrestricted';
+
+const toRatingFormValue = (stored: string | null | undefined): string =>
+  stored == null
+    ? RATING_DEFAULT
+    : stored === ''
+      ? RATING_UNRESTRICTED
+      : stored;
+
+const fromRatingFormValue = (value: string | undefined): string | null =>
+  value === RATING_DEFAULT || value == null
+    ? null
+    : value === RATING_UNRESTRICTED
+      ? ''
+      : value;
 
 const UserGeneralSettings = () => {
   const intl = useIntl();
@@ -161,6 +187,8 @@ const UserGeneralSettings = () => {
           tvQuotaDays: data?.tvQuotaDays,
           watchlistSyncMovies: data?.watchlistSyncMovies,
           watchlistSyncTv: data?.watchlistSyncTv,
+          maxMovieRating: toRatingFormValue(data?.maxMovieRating),
+          maxTvRating: toRatingFormValue(data?.maxTvRating),
         }}
         validationSchema={UserGeneralSettingsSchema}
         enableReinitialize
@@ -182,6 +210,8 @@ const UserGeneralSettings = () => {
               tvQuotaDays: tvQuotaEnabled ? values.tvQuotaDays : null,
               watchlistSyncMovies: values.watchlistSyncMovies,
               watchlistSyncTv: values.watchlistSyncTv,
+              maxMovieRating: fromRatingFormValue(values.maxMovieRating),
+              maxTvRating: fromRatingFormValue(values.maxTvRating),
             });
 
             if (currentUser?.id === user?.id && setLocale) {
@@ -503,6 +533,72 @@ const UserGeneralSettings = () => {
                     </div>
                   </>
                 )}
+              {currentHasPermission(Permission.MANAGE_USERS) && (
+                <>
+                  <div className="form-row">
+                    <label htmlFor="maxMovieRating" className="text-label">
+                      <span>{intl.formatMessage(messages.maxmovierating)}</span>
+                      <span className="label-tip">
+                        {intl.formatMessage(messages.maxmovieratingTip)}
+                      </span>
+                    </label>
+                    <div className="form-input-area">
+                      <div className="form-input-field">
+                        <Field
+                          as="select"
+                          id="maxMovieRating"
+                          name="maxMovieRating"
+                        >
+                          <option value="default">
+                            {hasPermission(Permission.MANAGE_USERS)
+                              ? intl.formatMessage(messages.ratingdefaultadmin)
+                              : intl.formatMessage(messages.ratingdefault, {
+                                  rating: 'R',
+                                })}
+                          </option>
+                          <option value="unrestricted">
+                            {intl.formatMessage(messages.ratingunrestricted)}
+                          </option>
+                          <option value="G">G</option>
+                          <option value="PG">PG</option>
+                          <option value="PG-13">PG-13</option>
+                          <option value="R">R</option>
+                        </Field>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="form-row">
+                    <label htmlFor="maxTvRating" className="text-label">
+                      <span>{intl.formatMessage(messages.maxtvrating)}</span>
+                      <span className="label-tip">
+                        {intl.formatMessage(messages.maxtvratingTip)}
+                      </span>
+                    </label>
+                    <div className="form-input-area">
+                      <div className="form-input-field">
+                        <Field as="select" id="maxTvRating" name="maxTvRating">
+                          <option value="default">
+                            {hasPermission(Permission.MANAGE_USERS)
+                              ? intl.formatMessage(messages.ratingdefaultadmin)
+                              : intl.formatMessage(messages.ratingdefault, {
+                                  rating: 'TV-MA',
+                                })}
+                          </option>
+                          <option value="unrestricted">
+                            {intl.formatMessage(messages.ratingunrestricted)}
+                          </option>
+                          <option value="TV-Y">TV-Y</option>
+                          <option value="TV-Y7">TV-Y7</option>
+                          <option value="TV-G">TV-G</option>
+                          <option value="TV-PG">TV-PG</option>
+                          <option value="TV-14">TV-14</option>
+                          <option value="TV-MA">TV-MA</option>
+                        </Field>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
               {hasPermission(
                 [Permission.AUTO_REQUEST, Permission.AUTO_REQUEST_MOVIE],
                 { type: 'or' }

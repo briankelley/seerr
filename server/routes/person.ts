@@ -1,3 +1,4 @@
+import { createTmdbWithRegionLanguage } from '@server/routes/discover';
 import TheMovieDb from '@server/api/themoviedb';
 import Media from '@server/entity/Media';
 import logger from '@server/logger';
@@ -33,7 +34,7 @@ personRoutes.get('/:id', async (req, res, next) => {
 });
 
 personRoutes.get('/:id/combined_credits', async (req, res, next) => {
-  const tmdb = new TheMovieDb();
+  const tmdb = createTmdbWithRegionLanguage(req.user);
 
   try {
     const combinedCredits = await tmdb.getPersonCombinedCredits({

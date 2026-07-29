@@ -1,3 +1,4 @@
+import { createTmdbWithRegionLanguage } from '@server/routes/discover';
 import TheMovieDb from '@server/api/themoviedb';
 import { MediaType } from '@server/constants/media';
 import Media from '@server/entity/Media';
@@ -8,7 +9,7 @@ import { Router } from 'express';
 const collectionRoutes = Router();
 
 collectionRoutes.get<{ id: string }>('/:id', async (req, res, next) => {
-  const tmdb = new TheMovieDb();
+  const tmdb = createTmdbWithRegionLanguage(req.user);
 
   try {
     const collection = await tmdb.getCollection({

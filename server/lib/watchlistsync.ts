@@ -4,6 +4,7 @@ import { getRepository } from '@server/datasource';
 import Media from '@server/entity/Media';
 import {
   BlocklistedMediaError,
+  ContentRestrictedError,
   DuplicateMediaRequestError,
   MediaRequest,
   NoSeasonsAvailableError,
@@ -173,6 +174,7 @@ class WatchlistSync {
           case DuplicateMediaRequestError:
           case QuotaRestrictedError:
           case NoSeasonsAvailableError:
+          case ContentRestrictedError:
             logger.debug('Failed to create media request from watchlist', {
               label: 'Watchlist Sync',
               userId: user.id,

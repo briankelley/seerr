@@ -63,6 +63,8 @@ userSettingsRoutes.get<{ id: string }, UserSettingsGeneralResponse>(
         globalTvQuotaLimit: defaultQuotas.tv.quotaLimit,
         watchlistSyncMovies: user.settings?.watchlistSyncMovies,
         watchlistSyncTv: user.settings?.watchlistSyncTv,
+        maxMovieRating: user.settings?.maxMovieRating,
+        maxTvRating: user.settings?.maxTvRating,
       });
     } catch (e) {
       next({ status: 500, message: e.message });
@@ -119,6 +121,9 @@ userSettingsRoutes.post<
       user.tvQuotaLimit = req.body.tvQuotaLimit;
     }
 
+    // Content-rating caps may only be changed by users who can manage users
+    const canSetRatingCaps = !!req.user?.hasPermission(Permission.MANAGE_USERS);
+
     if (!user.settings) {
       user.settings = new UserSettings({
         user: req.user,
@@ -128,6 +133,8 @@ userSettingsRoutes.post<
         originalLanguage: req.body.originalLanguage,
         watchlistSyncMovies: req.body.watchlistSyncMovies,
         watchlistSyncTv: req.body.watchlistSyncTv,
+        maxMovieRating: canSetRatingCaps ? req.body.maxMovieRating : undefined,
+        maxTvRating: canSetRatingCaps ? req.body.maxTvRating : undefined,
       });
     } else {
       user.settings.locale = req.body.locale;
@@ -136,6 +143,10 @@ userSettingsRoutes.post<
       user.settings.originalLanguage = req.body.originalLanguage;
       user.settings.watchlistSyncMovies = req.body.watchlistSyncMovies;
       user.settings.watchlistSyncTv = req.body.watchlistSyncTv;
+      if (canSetRatingCaps) {
+        user.settings.maxMovieRating = req.body.maxMovieRating;
+        user.settings.maxTvRating = req.body.maxTvRating;
+      }
     }
 
     const savedUser = await userRepository.save(user);
@@ -148,6 +159,8 @@ userSettingsRoutes.post<
       originalLanguage: savedUser.settings?.originalLanguage,
       watchlistSyncMovies: savedUser.settings?.watchlistSyncMovies,
       watchlistSyncTv: savedUser.settings?.watchlistSyncTv,
+      maxMovieRating: savedUser.settings?.maxMovieRating,
+      maxTvRating: savedUser.settings?.maxTvRating,
       email: savedUser.email,
     });
   } catch (e) {

@@ -1,3 +1,4 @@
+import { createTmdbWithRegionLanguage } from '@server/routes/discover';
 import { getMetadataProvider } from '@server/api/metadata';
 import RottenTomatoes from '@server/api/rating/rottentomatoes';
 import TheMovieDb from '@server/api/themoviedb';
@@ -100,7 +101,7 @@ tvRoutes.get('/:id/season/:seasonNumber', async (req, res, next) => {
 });
 
 tvRoutes.get('/:id/recommendations', async (req, res, next) => {
-  const tmdb = new TheMovieDb();
+  const tmdb = createTmdbWithRegionLanguage(req.user);
 
   try {
     const results = await tmdb.getTvRecommendations({
@@ -144,7 +145,7 @@ tvRoutes.get('/:id/recommendations', async (req, res, next) => {
 });
 
 tvRoutes.get('/:id/similar', async (req, res, next) => {
-  const tmdb = new TheMovieDb();
+  const tmdb = createTmdbWithRegionLanguage(req.user);
 
   try {
     const results = await tmdb.getTvSimilar({

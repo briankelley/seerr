@@ -1,6 +1,12 @@
 import ExternalAPI from '@server/api/externalapi';
 import type { TvShowProvider } from '@server/api/provider';
 import cacheManager from '@server/lib/cache';
+import {
+  getUsMovieCertification,
+  getUsTvRating,
+  isMovieRatingAllowed,
+  isTvRatingAllowed,
+} from '@server/lib/contentFiltering';
 import { getSettings } from '@server/lib/settings';
 import { sortBy } from 'lodash';
 import type {
@@ -128,10 +134,22 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
   private locale: string;
   private discoverRegion?: string;
   private originalLanguage?: string;
+  private maxMovieRating?: string;
+  private maxTvRating?: string;
+  private applyLanguageToSearch: boolean;
   constructor({
     discoverRegion,
     originalLanguage,
-  }: { discoverRegion?: string; originalLanguage?: string } = {}) {
+    maxMovieRating,
+    maxTvRating,
+    applyLanguageToSearch = true,
+  }: {
+    discoverRegion?: string;
+    originalLanguage?: string;
+    maxMovieRating?: string;
+    maxTvRating?: string;
+    applyLanguageToSearch?: boolean;
+  } = {}) {
     super(
       'https://api.themoviedb.org/3',
       {
@@ -148,17 +166,182 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
     this.locale = getSettings().main?.locale || 'en';
     this.discoverRegion = discoverRegion;
     this.originalLanguage = originalLanguage;
+    this.maxMovieRating = maxMovieRating;
+    this.maxTvRating = maxTvRating;
+    this.applyLanguageToSearch = applyLanguageToSearch;
   }
+
+  private languageRestricted(): boolean {
+    return !!this.originalLanguage && this.originalLanguage !== 'all';
+  }
+
+  private languageAllowed(originalLanguage?: string): boolean {
+    if (!this.languageRestricted()) {
+      return true;
+    }
+
+    return (this.originalLanguage as string)
+      .split('|')
+      .includes(originalLanguage ?? '');
+  }
+
+  public getMovieCertification = async (
+    movieId: number
+  ): Promise<string | undefined> => {
+    const data = await this.get<{
+      results: {
+        iso_3166_1: string;
+        release_dates: { certification: string; type: number }[];
+      }[];
+    }>(`/movie/${movieId}/release_dates`, {}, 86400);
+
+    return getUsMovieCertification(data);
+  };
+
+  public getTvContentRating = async (
+    tvId: number
+  ): Promise<string | undefined> => {
+    const data = await this.get<{
+      results: { iso_3166_1: string; rating: string }[];
+    }>(`/tv/${tvId}/content_ratings`, {}, 86400);
+
+    return getUsTvRating(data);
+  };
+
+  // Certification lookups fail closed: if TMDB errors, a capped user does
+  // not see the title.
+  private movieAllowedByCap = async (movieId: number): Promise<boolean> => {
+    if (!this.maxMovieRating) {
+      return true;
+    }
+
+    try {
+      const certification = await this.getMovieCertification(movieId);
+      return isMovieRatingAllowed(certification, this.maxMovieRating);
+    } catch {
+      return false;
+    }
+  };
+
+  private tvAllowedByCap = async (tvId: number): Promise<boolean> => {
+    if (!this.maxTvRating) {
+      return true;
+    }
+
+    try {
+      const rating = await this.getTvContentRating(tvId);
+      return isTvRatingAllowed(rating, this.maxTvRating);
+    } catch {
+      return false;
+    }
+  };
+
+  private filterMovieResults = async <
+    T extends { id: number; adult?: boolean; original_language?: string },
+  >(
+    results: T[],
+    { checkLanguage = true }: { checkLanguage?: boolean } = {}
+  ): Promise<T[]> => {
+    let filtered = results.filter((result) => !result.adult);
+
+    if (checkLanguage && this.languageRestricted()) {
+      filtered = filtered.filter((result) =>
+        this.languageAllowed(result.original_language)
+      );
+    }
+
+    if (!this.maxMovieRating) {
+      return filtered;
+    }
+
+    const allowed = await Promise.all(
+      filtered.map((result) => this.movieAllowedByCap(result.id))
+    );
+
+    return filtered.filter((_, i) => allowed[i]);
+  };
+
+  private filterTvResults = async <
+    T extends { id: number; original_language?: string },
+  >(
+    results: T[],
+    { checkLanguage = true }: { checkLanguage?: boolean } = {}
+  ): Promise<T[]> => {
+    let filtered = results;
+
+    if (checkLanguage && this.languageRestricted()) {
+      filtered = filtered.filter((result) =>
+        this.languageAllowed(result.original_language)
+      );
+    }
+
+    if (!this.maxTvRating) {
+      return filtered;
+    }
+
+    const allowed = await Promise.all(
+      filtered.map((result) => this.tvAllowedByCap(result.id))
+    );
+
+    return filtered.filter((_, i) => allowed[i]);
+  };
+
+  private filterMultiResults = async <
+    T extends {
+      id: number;
+      media_type?: string;
+      adult?: boolean;
+      original_language?: string;
+    },
+  >(
+    results: T[],
+    { checkLanguage = true }: { checkLanguage?: boolean } = {}
+  ): Promise<T[]> => {
+    const allowed = await Promise.all(
+      results.map(async (result) => {
+        if (result.media_type === 'person') {
+          return !result.adult;
+        }
+
+        if (result.adult) {
+          return false;
+        }
+
+        if (
+          checkLanguage &&
+          this.languageRestricted() &&
+          !this.languageAllowed(result.original_language)
+        ) {
+          return false;
+        }
+
+        if (result.media_type === 'movie') {
+          return this.movieAllowedByCap(result.id);
+        }
+
+        if (result.media_type === 'tv') {
+          return this.tvAllowedByCap(result.id);
+        }
+
+        return true;
+      })
+    );
+
+    return results.filter((_, i) => allowed[i]);
+  };
 
   public searchMulti = async ({
     query,
     page = 1,
-    includeAdult = false,
     language = this.locale,
   }: SearchOptions): Promise<TmdbSearchMultiResponse> => {
     try {
       const data = await this.get<TmdbSearchMultiResponse>('/search/multi', {
-        params: { query, page, include_adult: includeAdult, language },
+        params: { query, page, include_adult: false, language },
+      });
+
+      data.results = await this.filterMultiResults(data.results, {
+        checkLanguage: this.applyLanguageToSearch,
       });
 
       return data;
@@ -175,7 +358,6 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
   public searchMovies = async ({
     query,
     page = 1,
-    includeAdult = false,
     language = this.locale,
     year,
   }: SingleSearchOptions): Promise<TmdbSearchMovieResponse> => {
@@ -184,10 +366,14 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
         params: {
           query,
           page,
-          include_adult: includeAdult,
+          include_adult: false,
           language,
           primary_release_year: year,
         },
+      });
+
+      data.results = await this.filterMovieResults(data.results, {
+        checkLanguage: this.applyLanguageToSearch,
       });
 
       return data;
@@ -204,7 +390,6 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
   public searchTvShows = async ({
     query,
     page = 1,
-    includeAdult = false,
     language = this.locale,
     year,
   }: SingleSearchOptions): Promise<TmdbSearchTvResponse> => {
@@ -213,10 +398,14 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
         params: {
           query,
           page,
-          include_adult: includeAdult,
+          include_adult: false,
           language,
           first_air_date_year: year,
         },
+      });
+
+      data.results = await this.filterTvResults(data.results, {
+        checkLanguage: this.applyLanguageToSearch,
       });
 
       return data;
@@ -264,6 +453,9 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
           params: { language },
         }
       );
+
+      data.cast = await this.filterMultiResults(data.cast);
+      data.crew = await this.filterMultiResults(data.crew);
 
       return data;
     } catch (e) {
@@ -463,6 +655,8 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
         }
       );
 
+      data.results = await this.filterMovieResults(data.results);
+
       return data;
     } catch (e) {
       throw new Error(`[TMDB] Failed to fetch discover movies: ${e.message}`, {
@@ -491,6 +685,8 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
         }
       );
 
+      data.results = await this.filterMovieResults(data.results);
+
       return data;
     } catch (e) {
       throw new Error(`[TMDB] Failed to fetch discover movies: ${e.message}`, {
@@ -518,6 +714,8 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
           },
         }
       );
+
+      data.results = await this.filterMovieResults(data.results);
 
       return data;
     } catch (e) {
@@ -548,6 +746,8 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
         }
       );
 
+      data.results = await this.filterTvResults(data.results);
+
       return data;
     } catch (e) {
       throw new Error(
@@ -573,6 +773,8 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
           language,
         },
       });
+
+      data.results = await this.filterTvResults(data.results);
 
       return data;
     } catch (e) {
@@ -660,6 +862,13 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
           'certification.lte': certificationLte,
           certification_country: certificationCountry,
         },
+      });
+
+      // TMDB's discover certification params are unreliable; the language
+      // constraint is already applied via with_original_language (and may be
+      // an explicit user override), so only enforce the rating cap here.
+      data.results = await this.filterMovieResults(data.results, {
+        checkLanguage: false,
       });
 
       return data;
@@ -750,6 +959,10 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
         },
       });
 
+      data.results = await this.filterTvResults(data.results, {
+        checkLanguage: false,
+      });
+
       return data;
     } catch (e) {
       throw new Error(`[TMDB] Failed to fetch discover TV: ${e.message}`, {
@@ -807,6 +1020,8 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
         }
       );
 
+      data.results = await this.filterMultiResults(data.results);
+
       return data;
     } catch (e) {
       throw new Error(`[TMDB] Failed to fetch all trending: ${e.message}`, {
@@ -835,6 +1050,8 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
         }
       );
 
+      data.results = await this.filterMovieResults(data.results);
+
       return data;
     } catch (e) {
       throw new Error(`[TMDB] Failed to fetch all trending: ${e.message}`, {
@@ -862,6 +1079,8 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
           },
         }
       );
+
+      data.results = await this.filterTvResults(data.results);
 
       return data;
     } catch (e) {
@@ -992,6 +1211,8 @@ class TheMovieDb extends ExternalAPI implements TvShowProvider {
           },
         }
       );
+
+      data.parts = await this.filterMovieResults(data.parts);
 
       return data;
     } catch (e) {

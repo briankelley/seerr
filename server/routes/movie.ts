@@ -1,3 +1,4 @@
+import { createTmdbWithRegionLanguage } from '@server/routes/discover';
 import IMDBRadarrProxy from '@server/api/rating/imdbRadarrProxy';
 import RottenTomatoes from '@server/api/rating/rottentomatoes';
 import { type RatingResponse } from '@server/api/ratings';
@@ -57,7 +58,7 @@ movieRoutes.get('/:id', async (req, res, next) => {
 });
 
 movieRoutes.get('/:id/recommendations', async (req, res, next) => {
-  const tmdb = new TheMovieDb();
+  const tmdb = createTmdbWithRegionLanguage(req.user);
 
   try {
     const results = await tmdb.getMovieRecommendations({
@@ -102,7 +103,7 @@ movieRoutes.get('/:id/recommendations', async (req, res, next) => {
 });
 
 movieRoutes.get('/:id/similar', async (req, res, next) => {
-  const tmdb = new TheMovieDb();
+  const tmdb = createTmdbWithRegionLanguage(req.user);
 
   try {
     const results = await tmdb.getMovieSimilar({

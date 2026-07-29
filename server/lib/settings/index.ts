@@ -147,6 +147,7 @@ export interface MainSettings {
   discoverRegion: string;
   streamingRegion: string;
   originalLanguage: string;
+  applyLanguageToSearch: boolean;
   blocklistRegion: string;
   blocklistLanguage: string;
   blocklistedTags: string;
@@ -422,6 +423,7 @@ class Settings {
         discoverRegion: '',
         streamingRegion: '',
         originalLanguage: '',
+        applyLanguageToSearch: true,
         blocklistRegion: '',
         blocklistLanguage: '',
         blocklistedTags: '',

@@ -1,3 +1,4 @@
+import { createTmdbWithRegionLanguage } from '@server/routes/discover';
 import TheMovieDb from '@server/api/themoviedb';
 import type { TmdbSearchMultiResponse } from '@server/api/themoviedb/interfaces';
 import Media from '@server/entity/Media';
@@ -24,7 +25,7 @@ searchRoutes.get('/', async (req, res, next) => {
         query: queryString,
       });
     } else {
-      const tmdb = new TheMovieDb();
+      const tmdb = createTmdbWithRegionLanguage(req.user);
 
       results = await tmdb.searchMulti({
         query: queryString,

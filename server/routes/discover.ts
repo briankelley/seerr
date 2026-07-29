@@ -11,6 +11,7 @@ import type {
   GenreSliderItem,
   WatchlistResponse,
 } from '@server/interfaces/api/discoverInterfaces';
+import { getEffectiveRatingCaps } from '@server/lib/contentFiltering';
 import { getSettings } from '@server/lib/settings';
 import logger from '@server/logger';
 import { mapProductionCompany } from '@server/models/Movie';
@@ -43,9 +44,14 @@ export const createTmdbWithRegionLanguage = (user?: User): TheMovieDb => {
         ? user?.settings?.originalLanguage
         : settings.main.originalLanguage;
 
+  const { maxMovieRating, maxTvRating } = getEffectiveRatingCaps(user);
+
   return new TheMovieDb({
     discoverRegion,
     originalLanguage,
+    maxMovieRating,
+    maxTvRating,
+    applyLanguageToSearch: settings.main.applyLanguageToSearch !== false,
   });
 };
 
@@ -304,7 +310,7 @@ discoverRoutes.get<{ genreId: string }>(
 discoverRoutes.get<{ studioId: string }>(
   '/movies/studio/:studioId',
   async (req, res, next) => {
-    const tmdb = new TheMovieDb();
+    const tmdb = createTmdbWithRegionLanguage(req.user);
 
     try {
       const studio = await tmdb.getStudio(Number(req.params.studioId));
@@ -611,7 +617,7 @@ discoverRoutes.get<{ genreId: string }>(
 discoverRoutes.get<{ networkId: string }>(
   '/tv/network/:networkId',
   async (req, res, next) => {
-    const tmdb = new TheMovieDb();
+    const tmdb = createTmdbWithRegionLanguage(req.user);
 
     try {
       const network = await tmdb.getNetwork(Number(req.params.networkId));
@@ -786,7 +792,7 @@ discoverRoutes.get('/trending', async (req, res, next) => {
 discoverRoutes.get<{ keywordId: string }>(
   '/keyword/:keywordId/movies',
   async (req, res, next) => {
-    const tmdb = new TheMovieDb();
+    const tmdb = createTmdbWithRegionLanguage(req.user);
 
     try {
       const data = await tmdb.getMoviesByKeyword({
@@ -834,7 +840,7 @@ discoverRoutes.get<{ keywordId: string }>(
 discoverRoutes.get<{ language: string }, GenreSliderItem[]>(
   '/genreslider/movie',
   async (req, res, next) => {
-    const tmdb = new TheMovieDb();
+    const tmdb = createTmdbWithRegionLanguage(req.user);
 
     try {
       const mappedGenres: GenreSliderItem[] = [];
@@ -878,7 +884,7 @@ discoverRoutes.get<{ language: string }, GenreSliderItem[]>(
 discoverRoutes.get<{ language: string }, GenreSliderItem[]>(
   '/genreslider/tv',
   async (req, res, next) => {
-    const tmdb = new TheMovieDb();
+    const tmdb = createTmdbWithRegionLanguage(req.user);
 
     try {
       const mappedGenres: GenreSliderItem[] = [];

@@ -62,6 +62,9 @@ const messages = defineMessages('components.Settings.SettingsMain', {
   hideAvailable: 'Hide Available Media',
   hideAvailableTip:
     'Hide available media from the discover pages but not search results',
+  applyLanguageToSearch: 'Apply Discover Language to Search',
+  applyLanguageToSearchTip:
+    'Filter search results by the Discover Language (titles in other languages remain reachable via language browse pages)',
   cacheImages: 'Enable Image Caching',
   cacheImagesTip:
     'Cache externally sourced images (requires a significant amount of disk space)',
@@ -176,6 +179,7 @@ const SettingsMain = () => {
             locale: data?.locale ?? 'en',
             discoverRegion: data?.discoverRegion,
             originalLanguage: data?.originalLanguage,
+            applyLanguageToSearch: data?.applyLanguageToSearch !== false,
             streamingRegion: data?.streamingRegion || 'US',
             blocklistRegion: data?.blocklistRegion || '',
             blocklistLanguage: data?.blocklistLanguage || '',
@@ -200,6 +204,7 @@ const SettingsMain = () => {
                 discoverRegion: values.discoverRegion,
                 streamingRegion: values.streamingRegion,
                 originalLanguage: values.originalLanguage,
+                applyLanguageToSearch: values.applyLanguageToSearch,
                 blocklistRegion: values.blocklistRegion,
                 blocklistLanguage: values.blocklistLanguage,
                 blocklistedTags: values.blocklistedTags,
@@ -396,6 +401,32 @@ const SettingsMain = () => {
                         fieldName="originalLanguage"
                       />
                     </div>
+                  </div>
+                </div>
+                <div className="form-row">
+                  <label
+                    htmlFor="applyLanguageToSearch"
+                    className="checkbox-label"
+                  >
+                    <span className="mr-2">
+                      {intl.formatMessage(messages.applyLanguageToSearch)}
+                    </span>
+                    <span className="label-tip">
+                      {intl.formatMessage(messages.applyLanguageToSearchTip)}
+                    </span>
+                  </label>
+                  <div className="form-input-area">
+                    <Field
+                      type="checkbox"
+                      id="applyLanguageToSearch"
+                      name="applyLanguageToSearch"
+                      onChange={() => {
+                        setFieldValue(
+                          'applyLanguageToSearch',
+                          !values.applyLanguageToSearch
+                        );
+                      }}
+                    />
                   </div>
                 </div>
                 <div className="form-row">

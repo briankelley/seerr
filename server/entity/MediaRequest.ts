@@ -1,6 +1,10 @@
 import TheMovieDb from '@server/api/themoviedb';
 import { ANIME_KEYWORD_ID } from '@server/api/themoviedb/constants';
-import type { TmdbKeyword } from '@server/api/themoviedb/interfaces';
+import type {
+  TmdbKeyword,
+  TmdbMovieDetails,
+  TmdbTvDetails,
+} from '@server/api/themoviedb/interfaces';
 import {
   MediaRequestStatus,
   MediaStatus,
@@ -9,6 +13,13 @@ import {
 import { getRepository } from '@server/datasource';
 import OverrideRule from '@server/entity/OverrideRule';
 import type { MediaRequestBody } from '@server/interfaces/api/requestInterfaces';
+import {
+  getEffectiveRatingCaps,
+  getUsMovieCertification,
+  getUsTvRating,
+  isMovieRatingAllowed,
+  isTvRatingAllowed,
+} from '@server/lib/contentFiltering';
 import notificationManager, { Notification } from '@server/lib/notifications';
 import { Permission } from '@server/lib/permissions';
 import { getSettings } from '@server/lib/settings';
@@ -37,6 +48,7 @@ export class QuotaRestrictedError extends Error {}
 export class DuplicateMediaRequestError extends Error {}
 export class NoSeasonsAvailableError extends Error {}
 export class BlocklistedMediaError extends Error {}
+export class ContentRestrictedError extends Error {}
 
 type MediaRequestOptions = {
   isAutoRequest?: boolean;
@@ -143,6 +155,51 @@ export class MediaRequest {
       requestBody.mediaType === MediaType.MOVIE
         ? await tmdb.getMovie({ movieId: requestBody.mediaId })
         : await tmdb.getTvShow({ tvId: requestBody.mediaId });
+
+    // Content-rating gate: every request path (UI, raw API, watchlist sync)
+    // flows through here. Unrated content fails closed for capped users.
+    const ratingCaps = getEffectiveRatingCaps(requestUser);
+
+    if (requestBody.mediaType === MediaType.MOVIE && ratingCaps.maxMovieRating) {
+      const movieDetails = tmdbMedia as TmdbMovieDetails;
+      const certification = getUsMovieCertification(movieDetails.release_dates);
+
+      if (
+        movieDetails.adult ||
+        !isMovieRatingAllowed(certification, ratingCaps.maxMovieRating)
+      ) {
+        logger.warn('Request blocked by content-rating restriction', {
+          tmdbId: tmdbMedia.id,
+          mediaType: requestBody.mediaType,
+          certification: certification ?? 'unrated',
+          cap: ratingCaps.maxMovieRating,
+          requestedBy: requestUser.displayName,
+          label: 'Media Request',
+        });
+
+        throw new ContentRestrictedError(
+          'This title exceeds the content rating allowed for your account.'
+        );
+      }
+    } else if (requestBody.mediaType === MediaType.TV && ratingCaps.maxTvRating) {
+      const tvDetails = tmdbMedia as TmdbTvDetails;
+      const rating = getUsTvRating(tvDetails.content_ratings);
+
+      if (!isTvRatingAllowed(rating, ratingCaps.maxTvRating)) {
+        logger.warn('Request blocked by content-rating restriction', {
+          tmdbId: tmdbMedia.id,
+          mediaType: requestBody.mediaType,
+          certification: rating ?? 'unrated',
+          cap: ratingCaps.maxTvRating,
+          requestedBy: requestUser.displayName,
+          label: 'Media Request',
+        });
+
+        throw new ContentRestrictedError(
+          'This title exceeds the content rating allowed for your account.'
+        );
+      }
+    }
 
     let media = await mediaRepository.findOne({
       where: {

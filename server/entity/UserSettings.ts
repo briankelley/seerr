@@ -52,6 +52,14 @@ export class UserSettings {
   @Column({ nullable: true })
   public originalLanguage?: string;
 
+  // Content-rating caps (plexutil content-filtering patch). NULL = system
+  // default (R / TV-MA for non-admins); '' = explicitly unrestricted.
+  @Column({ nullable: true })
+  public maxMovieRating?: string;
+
+  @Column({ nullable: true })
+  public maxTvRating?: string;
+
   @Column({ nullable: true })
   public pgpKey?: string;
 
